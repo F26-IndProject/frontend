@@ -14,7 +14,7 @@
             <tbody> 
                 <tr v-for="agent in allAgents" :key="agent.id" @click="agentInfo(agent.agent_id)">
                     <td>{{ agent.name }}</td>
-                    <td> {{ agent.id }}</td>
+                    <td> {{ agent.agent_id }}</td>
                 </tr>
             </tbody>
         </v-table>
