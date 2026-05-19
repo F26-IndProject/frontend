@@ -1,0 +1,6 @@
+# Auto-generated files
+frontend/typed-router.d.ts
+frontend/package-lock.json
+
+# Backup files
+*-old.vue
