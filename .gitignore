@@ -1,6 +1,15 @@
 # Auto-generated files
 frontend/typed-router.d.ts
+frontend/auto-imports.d.ts
+frontend/components.d.ts
+frontend/.eslintrc-auto-import.json
 frontend/package-lock.json
+*-old*.d.ts
 
-# Backup files
-*-old.vue
+# Dependencies
+frontend/node_modules/
+
+# Old/backup files
+*-old*.vue
+*.bak
+old-role-builder/
