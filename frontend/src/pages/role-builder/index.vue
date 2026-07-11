@@ -121,9 +121,9 @@
                   :items="windowsAgentItems"
                   item-title="label"
                   item-value="name"
-                  label="Select Windows agent"
+                  label="Select agent"
                   variant="outlined" density="compact" hide-details
-                  no-data-text="No active Windows agents found"
+                  no-data-text="No active agents found"
                   class="mb-1"
                   @update:modelValue="val => {
                     const agent = windowsAgents.find(a => a.name === val)
@@ -235,6 +235,96 @@
                   :disabled="!action.newTask.name || !action.newTask.execute"
                   @click="addScheduledTask(action)"
                 >Add task</v-btn>
+              </div>
+
+              <!-- SSH connect -->
+              <div v-if="action.key === 'ssh_connect'" class="mb-2">
+                <div v-if="action.sshConnections.length > 0" class="mb-2">
+                  <div
+                    v-for="(conn, i) in action.sshConnections" :key="i"
+                    class="d-flex align-center gap-2 pa-2 rounded mb-1"
+                    style="background: rgba(var(--v-border-color), 0.08); border: 0.5px solid rgba(var(--v-border-color), var(--v-border-opacity))"
+                  >
+                    <v-icon size="14" color="medium-emphasis">mdi-ssh</v-icon>
+                    <span class="text-caption font-mono font-weight-medium">{{ conn.host }}</span>
+                    <span class="text-caption text-medium-emphasis">/ {{ conn.username }}</span>
+                    <v-spacer />
+                    <v-btn size="x-small" variant="text" color="error" icon="mdi-close" @click="action.sshConnections.splice(i, 1)" />
+                  </div>
+                </div>
+                <div class="text-caption text-medium-emphasis mb-1">Add SSH target</div>
+                <v-select
+                  v-model="action.sshSelectedAgent"
+                  :items="windowsAgentItems"
+                  item-title="label"
+                  item-value="name"
+                  label="Select agent"
+                  variant="outlined" density="compact" hide-details
+                  no-data-text="No active agents found"
+                  class="mb-1"
+                  @update:modelValue="val => {
+                    const agent = windowsAgents.find(a => a.name === val)
+                    action.sshNewHost = agent?.injection_target || ''
+                  }"
+                />
+                <v-text-field v-model="action.sshNewHost" label="Host IP or hostname" placeholder="e.g. 192.168.100.20" variant="outlined" density="compact" hide-details class="mb-1" />
+                <div class="d-flex gap-2 mb-2">
+                  <v-text-field v-model="action.sshNewUsername" label="Username" placeholder="e.g. root" variant="outlined" density="compact" hide-details />
+                  <v-text-field v-model="action.sshNewPassword" label="Password" type="password" placeholder="password" variant="outlined" density="compact" hide-details />
+                </div>
+                <v-btn size="small" variant="tonal" color="success" prepend-icon="mdi-plus" :disabled="!action.sshNewHost || !action.sshNewUsername" @click="addSshConnection(action)">Add</v-btn>
+              </div>
+
+              <!-- Manage cron -->
+              <div v-if="action.key === 'manage_cron'" class="mb-2">
+                <div v-if="action.jobs.length > 0" class="mb-2">
+                  <div
+                    v-for="(j, i) in action.jobs" :key="i"
+                    class="d-flex align-center gap-2 pa-2 rounded mb-1"
+                    style="background: rgba(var(--v-border-color), 0.08); border: 0.5px solid rgba(var(--v-border-color), var(--v-border-opacity))"
+                  >
+                    <v-icon size="14" color="medium-emphasis">mdi-timer-cog</v-icon>
+                    <span class="text-caption font-mono font-weight-medium">{{ j.name }}</span>
+                    <span class="text-caption text-medium-emphasis">{{ j.schedule }}</span>
+                    <v-spacer />
+                    <v-select
+                      :model-value="operationFor(action, j.name) || 'enable'"
+                      :items="['enable','disable','delete','run']"
+                      density="compact" hide-details variant="outlined"
+                      style="min-width:140px"
+                      @update:modelValue="val => setCronOperation(action, j.name, val)"
+                    />
+                  </div>
+                </div>
+                <div class="text-caption text-medium-emphasis mb-2">Add cron job</div>
+                <v-text-field v-model="action.newJob.name" label="Job name" placeholder="e.g. BackupLogs" variant="outlined" density="compact" hide-details class="mb-1" />
+                <v-text-field v-model="action.newJob.command" label="Command" placeholder="e.g. /usr/bin/backup.sh" variant="outlined" density="compact" hide-details class="mb-1" />
+                <v-text-field v-model="action.newJob.schedule" label="Cron schedule" placeholder="e.g. 0 2 * * *" variant="outlined" density="compact" hide-details class="mb-1" />
+                <v-btn size="small" variant="tonal" color="success" prepend-icon="mdi-plus" :disabled="!action.newJob.name || !action.newJob.command" @click="addCronJob(action)">Add job</v-btn>
+              </div>
+
+              <!-- Sleep min/max seconds -->
+              <div v-if="action.key === 'sleep'" class="d-flex align-center gap-2 mb-2">
+                <v-text-field
+                  v-model.number="action.min_seconds"
+                  label="Min (seconds)"
+                  type="number"
+                  :min="1"
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  style="max-width: 150px"
+                />
+                <v-text-field
+                  v-model.number="action.max_seconds"
+                  label="Max (seconds)"
+                  type="number"
+                  :min="1"
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  style="max-width: 150px"
+                />
               </div>
 
               <!-- Weight -->
@@ -381,9 +471,7 @@ async function fetchWindowsAgents() {
   try {
     const res  = await fetch(`${API}/agents?limit=100`)
     const data = await res.json()
-    windowsAgents.value = (data || []).filter(a =>
-      (a.os_type || '').toLowerCase().includes('windows')
-    )
+    windowsAgents.value = data || []
   } catch (err) {
     console.error('Failed to fetch Windows agents:', err)
   }
@@ -413,8 +501,10 @@ const fullCatalogue = [
   { key: 'outlook_read',          label: 'Outlook — read inbox', icon: 'mdi-email-open',                   os: 'windows', description: 'Reads unread emails, opens attachments, replies',            hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 2 },
   { key: 'outlook_email',         label: 'Outlook — send email', icon: 'mdi-email-arrow-right',            os: 'windows', description: 'Sends email to configured recipients',                       hasParams: true,  paramPlaceholder: 'e.g. admin@lisa.local',   params: [], newParamValue: '', addingParam: false, weight: 2 },
   { key: 'vscode',                label: 'VS Code',              icon: 'mdi-microsoft-visual-studio-code', os: 'windows', description: 'Opens VS Code with a random code snippet and runs it',       hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1 },
+  { key: 'open_text_editor',    label: 'VS Code',              icon: 'mdi-microsoft-visual-studio-code', os: 'linux',   description: 'Opens VS Code with a random code snippet and runs it',       hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1 },
   { key: 'run_bash',              label: 'Bash commands',        icon: 'mdi-bash',                         os: 'linux',   description: 'Runs commands in a bash shell',                              hasParams: true,  paramPlaceholder: 'e.g. ifconfig',           params: [], newParamValue: '', addingParam: false, weight: 2 },
-  { key: 'run_systemctl',         label: 'systemctl commands',   icon: 'mdi-cog-transfer',                 os: 'linux',   description: 'Runs systemctl commands to manage services',                 hasParams: true,  paramPlaceholder: 'e.g. status nginx',       params: [], newParamValue: '', addingParam: false, weight: 1 },
+  { key: 'ssh_connect',           label: 'SSH connect',          icon: 'mdi-ssh',                          os: 'linux',   description: 'SSH into a target machine with configured credentials',     hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1, sshConnections: [], sshSelectedAgent: null, sshNewHost: '', sshNewUsername: '', sshNewPassword: '' },
+  { key: 'manage_cron',           label: 'Manage cron',          icon: 'mdi-timer-cog',                    os: 'linux',   description: 'Add, enable, disable or remove cron jobs',                    hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1, jobs: [], newJob: { name: '', command: '', schedule: '* * * * *' }, operations: [] },
   { key: 'libreoffice_writer',    label: 'LibreOffice Writer',   icon: 'mdi-file-document',                os: 'linux',   description: 'Creates and saves a Writer document',                        hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 2 },
   { key: 'libreoffice_calc',      label: 'LibreOffice Calc',     icon: 'mdi-table',                        os: 'linux',   description: 'Creates and saves a Calc spreadsheet',                       hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 2 },
   { key: 'thunderbird_read',      label: 'Thunderbird — read',   icon: 'mdi-email-open',                   os: 'linux',   description: 'Opens Thunderbird, reads unread emails, replies',             hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 2 },
@@ -422,8 +512,8 @@ const fullCatalogue = [
   { key: 'open_browser',          label: 'Browser',              icon: 'mdi-web',                          os: 'cross',   description: 'Opens URLs in the default browser',                           hasParams: true,  paramPlaceholder: 'e.g. https://github.com', params: [], newParamValue: '', addingParam: false, weight: 3 },
   { key: 'smb_access',            label: 'SMB share access',     icon: 'mdi-folder-network',               os: 'cross',   description: 'Maps network share, reads and edits files',                  hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1 },
   { key: 'create_file',           label: 'Create file',          icon: 'mdi-file-plus',                    os: 'cross',   description: 'Creates a text file in the Documents folder',                hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1 },
-  { key: 'rdp_connect',           label: 'RDP connect',          icon: 'mdi-remote-desktop',               os: 'cross',   description: 'Configure RDP targets — each with its own credentials',      hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1, rdpConnections: [], rdpSelectedAgent: null, rdpNewTarget: '', rdpNewUsername: '', rdpNewPassword: '' },
-  { key: 'sleep',                 label: 'Sleep / idle',         icon: 'mdi-sleep',                        os: 'cross',   description: 'Agent stays idle for configured seconds',                     hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1 },
+  { key: 'rdp_connect',           label: 'RDP connect',          icon: 'mdi-remote-desktop',               os: 'windows',   description: 'Configure RDP targets — each with its own credentials',      hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1, rdpConnections: [], rdpSelectedAgent: null, rdpNewTarget: '', rdpNewUsername: '', rdpNewPassword: '' },
+  { key: 'sleep',                 label: 'Sleep / idle',         icon: 'mdi-sleep',                        os: 'cross',   description: 'Agent stays idle for a random duration between min and max seconds', hasParams: false, paramPlaceholder: '',                        params: [], newParamValue: '', addingParam: false, weight: 1, min_seconds: 30, max_seconds: 120 },
 ]
 
 const availableCatalogue = computed(() =>
@@ -506,6 +596,38 @@ function addScheduledTask(action) {
   action.newTask = { name: '', preset: '', execute: '', args: '', trigger: 'Daily', at: '09:00', days: [] }
 }
 
+function addSshConnection(action) {
+  if (!action.sshNewHost || !action.sshNewUsername) return
+  action.sshConnections.push({
+    host:     action.sshNewHost,
+    username: action.sshNewUsername,
+    password: action.sshNewPassword
+  })
+  action.sshSelectedAgent = null
+  action.sshNewHost       = ''
+  action.sshNewUsername   = ''
+  action.sshNewPassword   = ''
+}
+
+function addCronJob(action) {
+  if (!action.newJob.name || !action.newJob.command) return
+  action.jobs.push({ ...action.newJob })
+  action.newJob = { name: '', command: '', schedule: '* * * * *' }
+}
+
+function setCronOperation(action, jobName, operation) {
+  const idx = action.operations.findIndex(o => o.name === jobName)
+  if (idx !== -1) {
+    action.operations[idx].operation = operation
+  } else {
+    action.operations.push({ name: jobName, operation })
+  }
+  if (operation === 'delete') {
+    const jobIdx = action.jobs.findIndex(j => j.name === jobName)
+    if (jobIdx !== -1) action.jobs.splice(jobIdx, 1)
+  }
+}
+
 function addRdpConnection(action) {
   if (!action.rdpNewTarget || !action.rdpNewUsername) return
   action.rdpConnections.push({
@@ -533,7 +655,7 @@ function buildActionsPayload() {
   const actions = {}
   const paramKeyMap = {
     run_cmd: 'commands', run_powershell: 'commands', run_bash: 'commands',
-    run_systemctl: 'commands', open_browser: 'urls',
+    open_browser: 'urls',
     outlook_email: 'recipients', thunderbird_send: 'recipients', open_app: 'apps',
   }
   for (const action of selectedActions.value) {
@@ -544,9 +666,21 @@ function buildActionsPayload() {
     if (action.key === 'rdp_connect' && action.rdpConnections.length > 0) {
       config.rdp_connections = action.rdpConnections
     }
+    if (action.key === 'ssh_connect' && action.sshConnections.length > 0) {
+      config.ssh_connections = action.sshConnections
+    }
+    if (action.key === 'manage_cron') {
+      if (action.jobs.length > 0) config.jobs = action.jobs
+      if (action.operations.length > 0) config.operations = action.operations
+    }
     if (action.key === 'create_scheduled_task') {
       if (action.tasks.length > 0) config.tasks = action.tasks
-      if (action.operations.length > 0) config.operations = action.operations
+      const taskOps = action.operations.filter(o => o.operation !== 'delete')
+      if (taskOps.length > 0) config.operations = taskOps
+    }
+    if (action.key === 'sleep') {
+      config.min_seconds = action.min_seconds || 30
+      config.max_seconds = action.max_seconds || 120
     }
     actions[action.key] = config
   }
@@ -573,7 +707,7 @@ function startEdit(role) {
 
   const paramKeyMap = {
     run_cmd: 'commands', run_powershell: 'commands', run_bash: 'commands',
-    run_systemctl: 'commands', open_browser: 'urls',
+    open_browser: 'urls',
     outlook_email: 'recipients', thunderbird_send: 'recipients', open_app: 'apps',
   }
   for (const [key, config] of Object.entries(role.actions)) {
@@ -590,10 +724,26 @@ function startEdit(role) {
       clone.rdpNewUsername  = ''
       clone.rdpNewPassword  = ''
     }
+    if (key === 'ssh_connect') {
+      clone.sshConnections   = config.ssh_connections ? [...config.ssh_connections] : []
+      clone.sshSelectedAgent = null
+      clone.sshNewHost       = ''
+      clone.sshNewUsername   = ''
+      clone.sshNewPassword   = ''
+    }
+    if (key === 'manage_cron') {
+      clone.jobs       = config.jobs ? [...config.jobs] : []
+      clone.newJob     = { name: '', command: '', schedule: '* * * * *' }
+      clone.operations = config.operations ? config.operations.filter(o => o.operation !== 'delete') : []
+    }
     if (key === 'create_scheduled_task') {
       clone.tasks      = config.tasks ? [...config.tasks] : []
       clone.newTask    = { name: '', preset: '', execute: '', args: '', trigger: 'Daily', at: '09:00', days: [] }
       clone.operations = config.operations ? config.operations.filter(o => o.operation !== 'delete') : []
+    }
+    if (key === 'sleep') {
+      clone.min_seconds = config.min_seconds || 30
+      clone.max_seconds = config.max_seconds || 120
     }
     selectedActions.value.push(clone)
   }
@@ -672,11 +822,25 @@ function getActionParams(key, config) {
       ? config.rdp_connections.map(c => `${c.target} / ${c.username}`)
       : null
   }
+  if (key === 'ssh_connect') {
+    return config.ssh_connections
+      ? config.ssh_connections.map(c => `${c.host} / ${c.username}`)
+      : null
+  }
+  if (key === 'manage_cron') {
+    const items = []
+    if (config.jobs) items.push(...config.jobs.map(j => `${j.name} — ${j.schedule}`))
+    if (config.operations) items.push(...config.operations.filter(o => o.operation !== 'delete').map(o => `${o.name} → ${o.operation}`))
+    return items.length > 0 ? items : null
+  }
   if (key === 'create_scheduled_task') {
     const items = []
     if (config.tasks) items.push(...config.tasks.map(t => `${t.name} — ${t.trigger}${t.at ? ' @ ' + t.at : ''}`))
     if (config.operations) items.push(...config.operations.filter(o => o.operation !== 'delete').map(o => `${o.name} → ${o.operation}`))
     return items.length > 0 ? items : null
+  }
+  if (key === 'sleep' && (config.min_seconds || config.max_seconds)) {
+    return [`${config.min_seconds || 30}s – ${config.max_seconds || 120}s`]
   }
   const keys = ['commands', 'urls', 'recipients', 'apps', 'values']
   for (const k of keys) {

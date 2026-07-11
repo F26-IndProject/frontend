@@ -69,15 +69,10 @@
             <span class="text-caption text-medium-emphasis">Current role</span>
             <v-chip :color="roleColor(agent.agent_role)" size="small" variant="tonal">{{ agent.agent_role || 'user' }}</v-chip>
           </div>
-          <div class="info-row d-flex justify-space-between align-center py-2">
+          <div class="info-row d-flex justify-space-between align-center py-2" style="border-bottom: none">
             <span class="text-caption text-medium-emphasis">OS</span>
             <span class="text-body-2">{{ agent.os_type }}</span>
           </div>
-          <div class="info-row d-flex justify-space-between align-center py-2" style="border-bottom: none">
-            <span class="text-caption text-medium-emphasis">Server</span>
-            <span class="text-body-2 font-mono">192.168.100.10:8000</span>
-          </div>
-
           <!-- Recent activity -->
           <div class="text-overline text-medium-emphasis mt-5 mb-3">Recent activity</div>
           <div v-for="act in activities" :key="act.timestamp" class="activity-row d-flex align-center gap-3 py-2">
@@ -229,6 +224,53 @@
           </v-alert>
         </v-card>
 
+        <!-- Activity Interval -->
+        <v-card rounded="lg" variant="outlined" class="pa-5 mb-4">
+          <div class="text-overline text-medium-emphasis mb-3">Activity Interval</div>
+
+          <div class="d-flex justify-space-between align-center pa-3 rounded-lg mb-3"
+               style="background: rgba(var(--v-theme-surface-variant), 0.4)">
+            <span class="text-body-2 text-medium-emphasis">Current interval</span>
+            <v-chip size="small" variant="tonal" color="info">
+              {{ agent.activity_interval_min || 120 }}s – {{ agent.activity_interval_max || 300 }}s
+            </v-chip>
+          </div>
+
+          <div class="d-flex gap-2 mb-3">
+            <v-text-field
+              v-model.number="selectedIntervalMin"
+              label="Min (seconds)"
+              type="number"
+              :min="1"
+              variant="outlined"
+              density="compact"
+              hide-details
+            />
+            <v-text-field
+              v-model.number="selectedIntervalMax"
+              label="Max (seconds)"
+              type="number"
+              :min="1"
+              variant="outlined"
+              density="compact"
+              hide-details
+            />
+          </div>
+
+          <v-btn
+            block color="info" variant="outlined"
+            append-icon="mdi-arrow-top-right"
+            :loading="updatingInterval"
+            @click="applyInterval"
+          >
+            Apply interval
+          </v-btn>
+
+          <v-alert v-if="intervalSuccess" type="success" variant="tonal" density="compact" class="mt-3" icon="mdi-check">
+            Interval updated — agent will apply within 5 min
+          </v-alert>
+        </v-card>
+
         <!-- Activity breakdown -->
         <v-card rounded="lg" variant="outlined" class="pa-5">
           <div class="text-overline text-medium-emphasis mb-3">Activity breakdown</div>
@@ -281,6 +323,11 @@ const breakOptions    = ref([])
 const loadingBreaks   = ref(false)
 const updatingBreak   = ref(false)
 const breakSuccess    = ref(false)
+
+const selectedIntervalMin = ref(null)
+const selectedIntervalMax = ref(null)
+const updatingInterval    = ref(false)
+const intervalSuccess     = ref(false)
 
 let intervalId = null
 
@@ -338,6 +385,8 @@ async function fetchAgent() {
     selectedRole.value    = data.agent_role || 'user'
     selectedScheduleId.value = data.schedule?.id || null
     selectedBreakId.value    = data.break_time?.id || null
+    selectedIntervalMin.value = data.activity_interval_min || null
+    selectedIntervalMax.value = data.activity_interval_max || null
     await fetchRoles()
     await fetchSchedules()
     await fetchBreaks()
@@ -481,6 +530,32 @@ async function applySchedule() {
   }
 }
 
+async function applyInterval() {
+  updatingInterval.value = true
+  intervalSuccess.value  = false
+  try {
+    const res = await fetch(`${API}/agents/${route.params.agent_id}/interval`, {
+      method:  'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({
+        activity_interval_min: selectedIntervalMin.value,
+        activity_interval_max: selectedIntervalMax.value
+      })
+    })
+    if (!res.ok) throw new Error()
+    if (agent.value) {
+      agent.value.activity_interval_min = selectedIntervalMin.value
+      agent.value.activity_interval_max = selectedIntervalMax.value
+    }
+    intervalSuccess.value = true
+    setTimeout(() => { intervalSuccess.value = false }, 5000)
+  } catch {
+    console.error('Failed to update interval')
+  } finally {
+    updatingInterval.value = false
+  }
+}
+
 function goToRoleBuilder() {
   router.push(`/roles/new?os=${osTypeParam.value}&from=${route.params.agent_id}`)
 }
@@ -509,6 +584,8 @@ watch(() => route.params.agent_id, () => {
   scheduleOptions.value = []
   selectedBreakId.value = null
   breakOptions.value    = []
+  selectedIntervalMin.value = null
+  selectedIntervalMax.value = null
   fetchAgent()
 })
 
